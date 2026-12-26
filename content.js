@@ -12,6 +12,7 @@
    ============================================================ */
 window.ANCHOR = {
   name: "Palak Asnani",
+  nameHindi: "पलक",                    // the big name on the opening screen
   role: "Event anchor and emcee",
   tagline: "Weddings, sangeets and live events, hosted from Beawar, Rajasthan.",
 
@@ -20,6 +21,8 @@ window.ANCHOR = {
 
   // Short silent clip on the opening screen. Keep it under 2 MB so phones load it fast
   heroClip: "video/hero-clip.mp4",
+  // Computers show three clips side by side, one behind each letter
+  heroClipsWide: ["video/hero-clip-2.mp4", "video/hero-clip-3.mp4"],
 
   // Showreel: a YouTube link, or a file in the "video" folder
   showreel: "video/showreel.mp4",

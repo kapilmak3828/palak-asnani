@@ -47,14 +47,14 @@
       <p class="wide" role="status"></p></form>` : ''}</div>`]
   ].filter(s => s[2]);
 
-  const words = name.split(' ').map(w => `<span>${esc(w)}</span>`).join('');
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches, local = !!A.heroClip;
   const tick = (A.services || []).map(s => `<b>${esc(plain(s.name))}</b>`).join('');
-  $('#main').innerHTML = `<div class="track" id="top"><div class="hero"><div class="name"><h1 aria-label="${esc(name)}">${words}</h1>
-    <div class="card">${local ? `<video src="${esc(A.heroClip)}" poster="${esc(photos[0]?.photo || A.showreelPoster)}" ${still ? '' : 'autoplay'} muted loop playsinline preload="auto" aria-label="${esc(name)} hosting a wedding"></video><button class="pp" aria-label="Play video"></button>`
+  const clips = local ? [A.heroClip, ...(innerWidth > 860 ? A.heroClipsWide || [] : [])] : [];
+  $('#main').innerHTML = `<div class="track" id="top"><div class="hero"><div class="name"><h1 aria-label="${esc(name)}"></h1>
+    <div class="card">${local ? clips.map(src => `<video src="${esc(src)}" ${clips.length < 2 ? `poster="${esc(photos[0]?.photo || A.showreelPoster)}"` : ''} ${still ? '' : 'autoplay'} muted loop playsinline preload="auto" aria-hidden="true"></video>`).join('')
       : `<img src="${esc(photos[0]?.photo || A.about.photo)}" alt="">`}</div>
-    <div class="ghost" aria-hidden="true">${words}</div><canvas class="veil" aria-hidden="true"></canvas></div>
-    <p class="hint" aria-hidden="true">Scroll to open</p><div class="foot"><p>${t(A.tagline)}</p><div class="row"><a class="btn" href="#book">Check a date</a><a class="btn line" href="#reel">Watch reels</a></div></div></div></div>
+    <canvas class="veil" aria-hidden="true"></canvas><p class="latin" aria-hidden="true">${esc(name)}</p></div>
+    <p class="hint" aria-hidden="true">Scroll to open</p><div class="foot"><p>${t(A.tagline)}</p><div class="row"><a class="btn" href="#book">Check a date</a><a class="btn line" href="#reel">Watch reels</a></div>${local ? '<button class="pp" aria-label="Play video"></button>' : ''}</div></div></div>
     ${tick ? `<div class="ticker" aria-hidden="true"><div>${tick.repeat(4)}</div></div>` : ''}`
     + sections.map(([id, , , html]) => `<section id="${id}" class="${id}">${html()}</section>`).join('');
 
@@ -80,120 +80,89 @@
   const solid = () => nav.classList.toggle('solid', scrollY > ($('.track.open') ? $('.track').offsetHeight - 90 : 40));
   addEventListener('scroll', solid, { passive: true }); solid();
 
-  // Name fills the width of the screen
-  const hero = $('.hero'), box1 = $('.name'), card = $('.card'), loop = $('video', card);
-  // Palak's lettering: every A is a stage-light beam and every I is a microphone.
-  // The other letters are Poppins Bold. Units: 100 = font size, baseline at 0.
-  const pen = document.createElement('canvas').getContext('2d');
-  const drawnLetters = {
-    A: h => ({ w: 74, d: `M0 0L28 ${-h}H46L74 0H52A15 15 0 0 0 22 0Z` }),
-    I: h => ({ w: 32, d: `M0 ${-h + 15}A16 16 0 0 1 32 ${-h + 15}V${-h + 17}H0ZM0 ${-h + 21}H32A16 16 0 0 1 0 ${-h + 21}ZM5 ${-h + 41}H27L23 0H9Z` })
-  };
-  const tuck = { PA: -13, LA: 3, AL: 3, AK: 3, AS: -1, NA: 2, AN: 2 };
-  const letter = word => {
-    pen.font = '700 100px Poppins';
-    const h = pen.measureText('H').actualBoundingBoxAscent; let x = 0;
-    const list = [...word].map((ch, i) => {
-      if (i) x += tuck[word[i - 1] + ch] ?? 6;
-      const own = drawnLetters[ch]?.(h), m = pen.measureText(ch), left = own ? 0 : -m.actualBoundingBoxLeft;
-      const g = { ch, d: own?.d, x: x - left };
-      x += own ? own.w : m.actualBoundingBoxRight - left;
-      return g;
-    });
-    return { list, w: x, h };
-  };
-  const words2 = name.toUpperCase().split(' ');
-  const svg = word => {
-    const o = letter(word);
-    return `<svg viewBox="-1 ${-o.h - 2} ${o.w + 2} ${o.h + 4}" style="width:calc(var(--fs)*${(o.w + 2) / 100})">${o.list.map(g => g.d ? `<path transform="translate(${g.x})" d="${g.d}"/>` : `<text x="${g.x}">${esc(g.ch)}</text>`).join('')}</svg>`;
-  };
-  const fit = () => {
-    const widest = Math.max(...words2.map(w => letter(w).w + 2));
-    box1.style.setProperty('--fs', Math.min(box1.clientWidth / widest * 100, innerHeight * .46) + 'px');
-    [$('h1'), $('.ghost')].forEach(box => [...box.children].forEach((span, i) => { span.innerHTML = svg(words2[i]); }));
-  };
-
-  // Phones: a dark layer covers the video with the name cut out of it.
-  // Scrolling zooms into a letter until the video fills the screen.
-  const phone = matchMedia('(max-width:860px) and (min-height:501px)'), track = $('.track'), veil = $('.veil'), ink = veil.getContext('2d');
-  const pp = $('.pp'), foot = $('.foot'), lines = name.toUpperCase().split(' ');
-  let glyphs = [], focus = [0, 0], W = 0, H = 0, k = 1, queued = 0;
-  const letters = (x, how) => {
-    const line = x.lineWidth;
-    glyphs.forEach(g => {
-      x.save(); x.translate(g.x, g.y); x.scale(g.f, g.f); x.lineWidth = line / g.f; x.font = '700 100px Poppins';
-      g.path ? x[how](g.path) : x[how + 'Text'](g.ch, 0, 0);
-      x.restore();
-    });
-  };
+  // Opening: a dark layer covers the video with the Hindi name cut out of it.
+  // Palak means eyelid, so the name opens with a blink. Scrolling zooms into a
+  // letter until the video fills the screen.
+  const hero = $('.hero'), box1 = $('.name'), card = $('.card'), loops = $$('video', card), loop = loops[0];
+  const track = $('.track'), veil = $('.veil'), ink = veil.getContext('2d'), foot = $('.foot'), pp = $('.pp'), latin = $('.latin');
+  const big = A.nameHindi || name.split(' ')[0].toUpperCase(), night = '21,10,23';
+  let W = 0, H = 0, k = 1, at = null, focus = [0, 0], eye = still ? 1 : 0, queued = 0;
+  const word = x => { x.save(); x.translate(at.x, at.y); x.scale(at.sx, at.sy); x.font = '700 100px Poppins'; x.fillText(big, 0, 0); x.lineWidth = .9; x.strokeText(big, 0, 0); x.restore(); };
   const measure = () => {
-    W = box1.clientWidth; H = box1.clientHeight; k = Math.min(devicePixelRatio || 1, 2.5);
-    veil.width = W * k; veil.height = H * k; glyphs = [];
-    const side = 16, gap = 14, rows = lines.map(word => {
-      const o = letter(word), f = (W - side * 2) / o.w;
-      return { o, f, tall: o.h * f };
-    });
-    const total = rows.reduce((n, o) => n + o.tall, gap * (rows.length - 1)), room = H - foot.offsetHeight - 34;
-    let y = 76 + Math.max(0, (room - 76 - total) / 2);
-    rows.forEach(({ o, f, tall }) => { y += tall; o.list.forEach(g => glyphs.push({ ch: g.ch, path: g.d && new Path2D(g.d), f, x: side + g.x * f, y })); y += gap; });
+    W = box1.clientWidth; H = box1.clientHeight; k = Math.min(devicePixelRatio || 1, W > 860 ? 2 : 2.5);
+    veil.width = W * k; veil.height = H * k;
+    ink.setTransform(1, 0, 0, 1, 0, 0); ink.font = '700 100px Poppins';
+    const m = ink.measureText(big), w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+    const top = H < 500 ? 62 : 84, floor = foot.offsetTop - (W > 860 ? 24 : 58), room = floor - top - latin.offsetHeight - 22;
+    let sx = (W - Math.max(32, W * .1)) / w; const sy = Math.min(sx * 1.95, room / h); sx = Math.min(sx, sy * 1.12);
+    const y0 = top + (room - h * sy) / 2;
+    at = { sx, sy, x: (W - w * sx) / 2 + m.actualBoundingBoxLeft * sx, y: y0 + m.actualBoundingBoxAscent * sy, mid: y0 + h * sy / 2, top: y0 };
+    latin.style.top = y0 + h * sy + 22 + 'px';
     // Zoom point: the thickest part of a letter near the middle
     const t = document.createElement('canvas'); t.width = W; t.height = H;
-    const tx = t.getContext('2d', { willReadFrequently: true }); letters(tx, 'fill');
+    const tx = t.getContext('2d', { willReadFrequently: true }); word(tx);
     const px = tx.getImageData(0, 0, W, H).data, full = (x, y) => px[((y | 0) * W + (x | 0)) * 4 + 3] > 200;
-    let best = -1e9;
-    for (let py = 80; py < room; py += 3) for (let qx = side; qx < W - side; qx += 3) {
-      let d = 0; while (d < 40 && full(qx + d, py) && full(qx - d, py) && full(qx, py + d) && full(qx, py - d) && full(qx + d * .7, py + d * .7) && full(qx - d * .7, py - d * .7) && full(qx + d * .7, py - d * .7) && full(qx - d * .7, py + d * .7)) d++;
-      const score = d ? d - Math.hypot(qx - W / 2, py - room / 2) * .04 : -1e9;
+    const step = W > 860 ? 6 : 3, reach = W > 860 ? 90 : 40; let best = -1e9;
+    for (let py = top; py < floor; py += step) for (let qx = 12; qx < W - 12; qx += step) {
+      let d = 0; while (d < reach && full(qx + d, py) && full(qx - d, py) && full(qx, py + d) && full(qx, py - d) && full(qx + d * .7, py + d * .7) && full(qx - d * .7, py - d * .7) && full(qx + d * .7, py - d * .7) && full(qx - d * .7, py + d * .7)) d += 2;
+      const score = d ? d - Math.hypot(qx - W / 2, py - at.mid) * .04 : -1e9;
       if (score > best) { best = score; focus = [qx, py]; }
     }
   };
+  const progress = () => still ? 0 : Math.min(1, Math.max(0, scrollY / Math.max(1, track.offsetHeight - hero.offsetHeight)));
   const draw = () => {
-    queued = 0;
-    if (!box1.classList.contains('film')) return;
-    const p = still ? 0 : Math.min(1, Math.max(0, scrollY / Math.max(1, track.offsetHeight - hero.offsetHeight)));
-    const z = Math.exp(Math.min(1, p / .92) * Math.log(45)), early = Math.max(0, 1 - p * 4);
-    const cut = how => { ink.setTransform(k * z, 0, 0, k * z, k * focus[0] * (1 - z), k * focus[1] * (1 - z)); letters(ink, how); };
-    ink.setTransform(k, 0, 0, k, 0, 0); ink.clearRect(0, 0, W, H);
+    queued = 0; if (!at) return;
+    const p = progress(), z = Math.exp(Math.min(1, p / .92) * Math.log(45)), early = Math.max(0, 1 - p * 4);
+    const cut = () => { ink.setTransform(k * z, 0, 0, k * z, k * focus[0] * (1 - z), k * focus[1] * (1 - z)); word(ink); ink.setTransform(k, 0, 0, k, 0, 0); };
+    ink.setTransform(k, 0, 0, k, 0, 0); ink.globalCompositeOperation = 'source-over'; ink.clearRect(0, 0, W, H);
     veil.style.opacity = Math.min(1, Math.max(0, (.92 - p) / .22));
-    ink.globalCompositeOperation = 'source-over'; ink.fillStyle = 'rgba(21,10,23,.9)'; ink.fillRect(0, 0, W, H);
+    ink.fillStyle = `rgba(${night},.92)`; ink.fillRect(0, 0, W, H);
     const top = Math.max(0, 1 - p / .45);
-    if (top) { const g = ink.createLinearGradient(0, 0, 0, H * .5); g.addColorStop(0, `rgba(21,10,23,${top})`); g.addColorStop(.6, `rgba(21,10,23,${top})`); g.addColorStop(1, 'rgba(21,10,23,0)'); ink.fillStyle = g; ink.fillRect(0, 0, W, H * .5); }
-    ink.globalCompositeOperation = 'destination-out'; ink.fillStyle = '#000'; cut('fill');
+    if (top) { ink.fillStyle = `rgba(${night},${top})`; ink.fillRect(0, 0, W, at.mid); const g = ink.createLinearGradient(0, at.mid, 0, H * .8); g.addColorStop(0, `rgba(${night},${top})`); g.addColorStop(1, `rgba(${night},0)`); ink.fillStyle = g; ink.fillRect(0, at.mid, W, H - at.mid); }
+    ink.globalCompositeOperation = 'destination-out'; ink.fillStyle = '#000'; cut();
+    if (early) { ink.globalCompositeOperation = 'destination-over'; ink.fillStyle = `rgba(255,243,234,${.26 * early})`; ink.fillRect(0, 0, W, H); }
     ink.globalCompositeOperation = 'source-over';
-    if (early) { ink.fillStyle = `rgba(255,243,234,${.34 * early})`; cut('fill'); ink.lineWidth = 1.5 / z; ink.strokeStyle = `rgba(255,243,234,${early})`; cut('stroke'); }
+    // Eyelids: everything outside the eye shape is closed
+    if (eye < 1 && p < .05) {
+      const open = eye * H * 1.15, l = -W * .12, rr = W * 1.12, lid = () => { ink.moveTo(l, at.mid); ink.quadraticCurveTo(W / 2, at.mid - open, rr, at.mid); ink.quadraticCurveTo(W / 2, at.mid + open, l, at.mid); };
+      ink.beginPath(); ink.rect(-1, -1, W + 2, H + 2); lid(); ink.fillStyle = `rgb(${night})`; ink.fill('evenodd');
+      ink.beginPath(); lid(); ink.strokeStyle = `rgba(255,195,74,${Math.min(1, (1 - eye) * 1.6)})`; ink.lineWidth = W > 860 ? 5 : 3; ink.stroke();
+    }
     hero.style.setProperty('--early', early);
     // Start on the bright tent, then settle on Palak as the video opens
-    loop.style.transform = `translateY(${.26 * H * (1 - Math.min(1, p / .7)) ** 1.5}px)`;
+    loops.forEach(v => { v.style.transform = `translateY(${Math.min(.26 * H, at.top + .03 * H) * (1 - Math.min(1, p / .28)) ** 1.5}px)`; });
   };
-  const film = () => {
-    const on = phone.matches && !!loop;
-    box1.classList.toggle('film', on); track.classList.toggle('open', on && !still);
-    if (pp) (on ? foot : card).append(pp);
-    if (!on && loop) loop.style.transform = '';
-    if (on && (box1.clientWidth !== W || box1.clientHeight !== H)) measure();
-    draw();
+  const layout = force => { if (force || box1.clientWidth !== W || box1.clientHeight !== H) measure(); draw(); };
+  const ease = t => t < .5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2;
+  // Blink: a list of [time in ms, how open]
+  const blink = keys => {
+    const t0 = performance.now();
+    const step = now => {
+      const t = now - t0, i = keys.findIndex(q => q[0] > t);
+      if (i < 1) { eye = i ? keys.at(-1)[1] : keys[0][1]; } else { const [a, b] = [keys[i - 1], keys[i]]; eye = a[1] + (b[1] - a[1]) * ease((t - a[0]) / (b[0] - a[0])); }
+      draw(); if (t < keys.at(-1)[0]) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   };
-  addEventListener('scroll', () => { if (!queued) queued = requestAnimationFrame(draw); }, { passive: true });
-  const layout = () => { fit(); film(); };
-  layout(); addEventListener('resize', layout);
-  document.fonts.load('700 100px Poppins').then(() => { W = 0; layout(); });
-
-  // Light and card follow the pointer
-  if (!still) hero.addEventListener('pointermove', e => {
-    const x = e.clientX / hero.clientWidth, y = e.clientY / hero.clientHeight;
-    hero.style.setProperty('--x', x * 100 + '%'); hero.style.setProperty('--y', y * 100 + '%');
-    card.style.setProperty('--ry', (x - .5) * 16 + 'deg'); card.style.setProperty('--rx', (.5 - y) * 12 + 'deg');
+  track.classList.toggle('open', !still);
+  document.fonts.load('700 100px Poppins', big + 'A').catch(() => {}).then(() => {
+    layout(true);
+    if (still) return;
+    blink([[0, 0], [250, 0], [850, .62], [1080, .02], [1220, .02], [2000, 1]]);
+    setInterval(() => { if (scrollY < 10 && !document.hidden) blink([[0, 1], [170, .02], [230, .02], [620, 1]]); }, 7000);
   });
+  addEventListener('resize', () => layout());
+  addEventListener('scroll', () => { if (!queued) queued = requestAnimationFrame(draw); }, { passive: true });
 
   // Silent clip in the opening: the crowd part of the reel, on repeat
   if (loop) {
     const btn = pp; let stopped = still;
-    loop.muted = true;
+    loops.forEach(v => { v.muted = true; });
     loop.onplay = () => { btn.classList.add('on'); btn.setAttribute('aria-label', 'Pause video'); }; loop.onpause = () => { btn.classList.remove('on'); btn.setAttribute('aria-label', 'Play video'); };
     // Some phones wait for a first touch before playing
     addEventListener('touchend', () => { if (!stopped && loop.paused && scrollY < track.offsetHeight) loop.play().catch(() => {}); }, { once: true, passive: true });
-    btn.onclick = () => { stopped = !loop.paused; stopped ? loop.pause() : loop.play(); };
-    new IntersectionObserver(([e]) => { e.isIntersecting && !stopped ? loop.play().catch(() => {}) : loop.pause(); }).observe(card);
+    btn.onclick = () => { stopped = !loop.paused; loops.forEach(v => stopped ? v.pause() : v.play()); };
+    new IntersectionObserver(([e]) => { loops.forEach(v => e.isIntersecting && !stopped ? v.play().catch(() => {}) : v.pause()); }).observe(card);
   }
 
   // Showreel
