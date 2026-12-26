@@ -50,11 +50,11 @@
   const words = name.split(' ').map(w => `<span>${esc(w)}</span>`).join('');
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches, local = !!A.heroClip;
   const tick = (A.services || []).map(s => `<b>${esc(plain(s.name))}</b>`).join('');
-  $('#main').innerHTML = `<div class="hero" id="top"><div class="name"><h1 aria-label="${esc(name)}">${words}</h1>
-    <div class="card">${local ? `<video src="${esc(A.heroClip)}" poster="${esc(photos[0]?.photo || A.showreelPoster)}" muted loop playsinline preload="auto" aria-label="${esc(name)} hosting a wedding"></video><button>Play</button>`
+  $('#main').innerHTML = `<div class="track" id="top"><div class="hero"><div class="name"><h1 aria-label="${esc(name)}">${words}</h1>
+    <div class="card">${local ? `<video src="${esc(A.heroClip)}" poster="${esc(photos[0]?.photo || A.showreelPoster)}" ${still ? '' : 'autoplay'} muted loop playsinline preload="auto" aria-label="${esc(name)} hosting a wedding"></video><button class="pp" aria-label="Play video"></button>`
       : `<img src="${esc(photos[0]?.photo || A.about.photo)}" alt="">`}</div>
-    <div class="ghost" aria-hidden="true">${words}</div></div>
-    <div class="foot"><p>${t(A.tagline)}</p><div class="row"><a class="btn" href="#book">Check a date</a><a class="btn line" href="#reel">Watch reels</a></div></div></div>
+    <div class="ghost" aria-hidden="true">${words}</div><canvas class="veil" aria-hidden="true"></canvas></div>
+    <p class="hint" aria-hidden="true">Scroll to open</p><div class="foot"><p>${t(A.tagline)}</p><div class="row"><a class="btn" href="#book">Check a date</a><a class="btn line" href="#reel">Watch reels</a></div></div></div></div>
     ${tick ? `<div class="ticker" aria-hidden="true"><div>${tick.repeat(4)}</div></div>` : ''}`
     + sections.map(([id, , , html]) => `<section id="${id}" class="${id}">${html()}</section>`).join('');
 
@@ -77,7 +77,7 @@
   menu.onclick = () => setMenu(!nav.classList.contains('open'));
   $('#links').onclick = () => setMenu(false);
   addEventListener('keydown', e => e.key === 'Escape' && setMenu(false));
-  const solid = () => nav.classList.toggle('solid', scrollY > 40);
+  const solid = () => nav.classList.toggle('solid', scrollY > ($('.track.open') ? $('.track').offsetHeight - 90 : 40));
   addEventListener('scroll', solid, { passive: true }); solid();
 
   // Name fills the width of the screen
@@ -87,7 +87,67 @@
     const widest = Math.max(...name.toUpperCase().split(' ').map(w => x.measureText(w).width - 5.5 * w.length));
     box1.style.setProperty('--fs', Math.min(box1.clientWidth / widest * 98, innerHeight * .46) + 'px');
   };
-  fit(); addEventListener('resize', fit); document.fonts.load('700 100px Poppins').then(fit);
+
+  // Phones: a dark layer covers the video with the name cut out of it.
+  // Scrolling zooms into a letter until the video fills the screen.
+  const phone = matchMedia('(max-width:860px) and (min-height:501px)'), track = $('.track'), veil = $('.veil'), ink = veil.getContext('2d');
+  const pp = $('.pp'), foot = $('.foot'), lines = name.toUpperCase().split(' ');
+  let glyphs = [], focus = [0, 0], W = 0, H = 0, k = 1, queued = 0;
+  const letters = (x, how) => glyphs.forEach(g => { x.font = `700 ${g.size}px Poppins`; x[how](g.ch, g.x, g.y); });
+  const measure = () => {
+    W = box1.clientWidth; H = box1.clientHeight; k = Math.min(devicePixelRatio || 1, 2.5);
+    veil.width = W * k; veil.height = H * k; glyphs = [];
+    const side = 16, gap = 12, rows = lines.map(word => {
+      ink.font = '700 100px Poppins';
+      const at = [...word].map((ch, i) => ink.measureText(word.slice(0, i + 1)).width - ink.measureText(ch).width - i * 4);
+      const left = -ink.measureText(word[0]).actualBoundingBoxLeft, right = at.at(-1) + ink.measureText(word.at(-1)).actualBoundingBoxRight;
+      const f = (W - side * 2) / (right - left);
+      return { word, at, left, f, tall: ink.measureText('H').actualBoundingBoxAscent * f };
+    });
+    const total = rows.reduce((n, o) => n + o.tall, gap * (rows.length - 1)), room = H - foot.offsetHeight - 34;
+    let y = 76 + Math.max(0, (room - 76 - total) / 2);
+    rows.forEach(o => { y += o.tall; [...o.word].forEach((ch, i) => glyphs.push({ ch, size: 100 * o.f, x: side + (o.at[i] - o.left) * o.f, y })); y += gap; });
+    // Zoom point: the thickest part of a letter near the middle
+    const t = document.createElement('canvas'); t.width = W; t.height = H;
+    const tx = t.getContext('2d', { willReadFrequently: true }); letters(tx, 'fillText');
+    const px = tx.getImageData(0, 0, W, H).data, full = (x, y) => px[((y | 0) * W + (x | 0)) * 4 + 3] > 200;
+    let best = -1e9;
+    for (let py = 80; py < room; py += 3) for (let qx = side; qx < W - side; qx += 3) {
+      let d = 0; while (d < 40 && full(qx + d, py) && full(qx - d, py) && full(qx, py + d) && full(qx, py - d) && full(qx + d * .7, py + d * .7) && full(qx - d * .7, py - d * .7) && full(qx + d * .7, py - d * .7) && full(qx - d * .7, py + d * .7)) d++;
+      const score = d ? d - Math.hypot(qx - W / 2, py - room / 2) * .04 : -1e9;
+      if (score > best) { best = score; focus = [qx, py]; }
+    }
+  };
+  const draw = () => {
+    queued = 0;
+    if (!box1.classList.contains('film')) return;
+    const p = still ? 0 : Math.min(1, Math.max(0, scrollY / Math.max(1, track.offsetHeight - hero.offsetHeight)));
+    const z = Math.exp(Math.min(1, p / .92) * Math.log(45)), early = Math.max(0, 1 - p * 4);
+    const cut = how => { ink.setTransform(k * z, 0, 0, k * z, k * focus[0] * (1 - z), k * focus[1] * (1 - z)); letters(ink, how); };
+    ink.setTransform(k, 0, 0, k, 0, 0); ink.clearRect(0, 0, W, H);
+    veil.style.opacity = Math.min(1, Math.max(0, (.92 - p) / .22));
+    ink.globalCompositeOperation = 'source-over'; ink.fillStyle = 'rgba(21,10,23,.9)'; ink.fillRect(0, 0, W, H);
+    const top = Math.max(0, 1 - p / .45);
+    if (top) { const g = ink.createLinearGradient(0, 0, 0, H * .5); g.addColorStop(0, `rgba(21,10,23,${top})`); g.addColorStop(.6, `rgba(21,10,23,${top})`); g.addColorStop(1, 'rgba(21,10,23,0)'); ink.fillStyle = g; ink.fillRect(0, 0, W, H * .5); }
+    ink.globalCompositeOperation = 'destination-out'; ink.fillStyle = '#000'; cut('fillText');
+    ink.globalCompositeOperation = 'source-over';
+    if (early) { ink.fillStyle = `rgba(255,243,234,${.34 * early})`; cut('fillText'); ink.lineWidth = 1.5 / z; ink.strokeStyle = `rgba(255,243,234,${early})`; cut('strokeText'); }
+    hero.style.setProperty('--early', early);
+    // Start on the bright tent, then settle on Palak as the video opens
+    loop.style.transform = `translateY(${.26 * H * (1 - Math.min(1, p / .7)) ** 1.5}px)`;
+  };
+  const film = () => {
+    const on = phone.matches && !!loop;
+    box1.classList.toggle('film', on); track.classList.toggle('open', on && !still);
+    if (pp) (on ? foot : card).append(pp);
+    if (!on && loop) loop.style.transform = '';
+    if (on && (box1.clientWidth !== W || box1.clientHeight !== H)) measure();
+    draw();
+  };
+  addEventListener('scroll', () => { if (!queued) queued = requestAnimationFrame(draw); }, { passive: true });
+  const layout = () => { fit(); film(); };
+  layout(); addEventListener('resize', layout);
+  document.fonts.load('700 100px Poppins').then(() => { W = 0; layout(); });
 
   // Light and card follow the pointer
   if (!still) hero.addEventListener('pointermove', e => {
@@ -98,9 +158,11 @@
 
   // Silent clip in the opening: the crowd part of the reel, on repeat
   if (loop) {
-    const btn = $('button', card); let stopped = still;
+    const btn = pp; let stopped = still;
     loop.muted = true;
-    loop.onplay = () => { btn.textContent = 'Pause'; }; loop.onpause = () => { btn.textContent = 'Play'; };
+    loop.onplay = () => { btn.classList.add('on'); btn.setAttribute('aria-label', 'Pause video'); }; loop.onpause = () => { btn.classList.remove('on'); btn.setAttribute('aria-label', 'Play video'); };
+    // Some phones wait for a first touch before playing
+    addEventListener('touchend', () => { if (!stopped && loop.paused && scrollY < track.offsetHeight) loop.play().catch(() => {}); }, { once: true, passive: true });
     btn.onclick = () => { stopped = !loop.paused; stopped ? loop.pause() : loop.play(); };
     new IntersectionObserver(([e]) => { e.isIntersecting && !stopped ? loop.play().catch(() => {}) : loop.pause(); }).observe(card);
   }

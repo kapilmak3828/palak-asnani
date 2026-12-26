@@ -10,3 +10,4 @@ Open `index.html` in a browser. There is nothing to install.
 - **Put it online:** upload the whole folder to any static host (GitHub Pages, Netlify, Cloudflare Pages).
   Also put the anchor's name in the `<title>` and description in `index.html`, for link previews.
 - `previous-design/` holds the earlier look. Leave it out when uploading.
+- `phone-preview.html` shows the phone version on a computer. It is not uploaded.
