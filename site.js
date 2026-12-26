@@ -82,10 +82,35 @@
 
   // Name fills the width of the screen
   const hero = $('.hero'), box1 = $('.name'), card = $('.card'), loop = $('video', card);
+  // Palak's lettering: every A is a stage-light beam and every I is a microphone.
+  // The other letters are Poppins Bold. Units: 100 = font size, baseline at 0.
+  const pen = document.createElement('canvas').getContext('2d');
+  const drawnLetters = {
+    A: h => ({ w: 74, d: `M0 0L28 ${-h}H46L74 0H52A15 15 0 0 0 22 0Z` }),
+    I: h => ({ w: 32, d: `M0 ${-h + 15}A16 16 0 0 1 32 ${-h + 15}V${-h + 17}H0ZM0 ${-h + 21}H32A16 16 0 0 1 0 ${-h + 21}ZM5 ${-h + 41}H27L23 0H9Z` })
+  };
+  const tuck = { PA: -13, LA: 3, AL: 3, AK: 3, AS: -1, NA: 2, AN: 2 };
+  const letter = word => {
+    pen.font = '700 100px Poppins';
+    const h = pen.measureText('H').actualBoundingBoxAscent; let x = 0;
+    const list = [...word].map((ch, i) => {
+      if (i) x += tuck[word[i - 1] + ch] ?? 6;
+      const own = drawnLetters[ch]?.(h), m = pen.measureText(ch), left = own ? 0 : -m.actualBoundingBoxLeft;
+      const g = { ch, d: own?.d, x: x - left };
+      x += own ? own.w : m.actualBoundingBoxRight - left;
+      return g;
+    });
+    return { list, w: x, h };
+  };
+  const words2 = name.toUpperCase().split(' ');
+  const svg = word => {
+    const o = letter(word);
+    return `<svg viewBox="-1 ${-o.h - 2} ${o.w + 2} ${o.h + 4}" style="width:calc(var(--fs)*${(o.w + 2) / 100})">${o.list.map(g => g.d ? `<path transform="translate(${g.x})" d="${g.d}"/>` : `<text x="${g.x}">${esc(g.ch)}</text>`).join('')}</svg>`;
+  };
   const fit = () => {
-    const x = document.createElement('canvas').getContext('2d'); x.font = '700 100px Poppins';
-    const widest = Math.max(...name.toUpperCase().split(' ').map(w => x.measureText(w).width - 5.5 * w.length));
-    box1.style.setProperty('--fs', Math.min(box1.clientWidth / widest * 98, innerHeight * .46) + 'px');
+    const widest = Math.max(...words2.map(w => letter(w).w + 2));
+    box1.style.setProperty('--fs', Math.min(box1.clientWidth / widest * 100, innerHeight * .46) + 'px');
+    [$('h1'), $('.ghost')].forEach(box => [...box.children].forEach((span, i) => { span.innerHTML = svg(words2[i]); }));
   };
 
   // Phones: a dark layer covers the video with the name cut out of it.
@@ -93,23 +118,27 @@
   const phone = matchMedia('(max-width:860px) and (min-height:501px)'), track = $('.track'), veil = $('.veil'), ink = veil.getContext('2d');
   const pp = $('.pp'), foot = $('.foot'), lines = name.toUpperCase().split(' ');
   let glyphs = [], focus = [0, 0], W = 0, H = 0, k = 1, queued = 0;
-  const letters = (x, how) => glyphs.forEach(g => { x.font = `700 ${g.size}px Poppins`; x[how](g.ch, g.x, g.y); });
+  const letters = (x, how) => {
+    const line = x.lineWidth;
+    glyphs.forEach(g => {
+      x.save(); x.translate(g.x, g.y); x.scale(g.f, g.f); x.lineWidth = line / g.f; x.font = '700 100px Poppins';
+      g.path ? x[how](g.path) : x[how + 'Text'](g.ch, 0, 0);
+      x.restore();
+    });
+  };
   const measure = () => {
     W = box1.clientWidth; H = box1.clientHeight; k = Math.min(devicePixelRatio || 1, 2.5);
     veil.width = W * k; veil.height = H * k; glyphs = [];
-    const side = 16, gap = 12, rows = lines.map(word => {
-      ink.font = '700 100px Poppins';
-      const at = [...word].map((ch, i) => ink.measureText(word.slice(0, i + 1)).width - ink.measureText(ch).width - i * 4);
-      const left = -ink.measureText(word[0]).actualBoundingBoxLeft, right = at.at(-1) + ink.measureText(word.at(-1)).actualBoundingBoxRight;
-      const f = (W - side * 2) / (right - left);
-      return { word, at, left, f, tall: ink.measureText('H').actualBoundingBoxAscent * f };
+    const side = 16, gap = 14, rows = lines.map(word => {
+      const o = letter(word), f = (W - side * 2) / o.w;
+      return { o, f, tall: o.h * f };
     });
     const total = rows.reduce((n, o) => n + o.tall, gap * (rows.length - 1)), room = H - foot.offsetHeight - 34;
     let y = 76 + Math.max(0, (room - 76 - total) / 2);
-    rows.forEach(o => { y += o.tall; [...o.word].forEach((ch, i) => glyphs.push({ ch, size: 100 * o.f, x: side + (o.at[i] - o.left) * o.f, y })); y += gap; });
+    rows.forEach(({ o, f, tall }) => { y += tall; o.list.forEach(g => glyphs.push({ ch: g.ch, path: g.d && new Path2D(g.d), f, x: side + g.x * f, y })); y += gap; });
     // Zoom point: the thickest part of a letter near the middle
     const t = document.createElement('canvas'); t.width = W; t.height = H;
-    const tx = t.getContext('2d', { willReadFrequently: true }); letters(tx, 'fillText');
+    const tx = t.getContext('2d', { willReadFrequently: true }); letters(tx, 'fill');
     const px = tx.getImageData(0, 0, W, H).data, full = (x, y) => px[((y | 0) * W + (x | 0)) * 4 + 3] > 200;
     let best = -1e9;
     for (let py = 80; py < room; py += 3) for (let qx = side; qx < W - side; qx += 3) {
@@ -129,9 +158,9 @@
     ink.globalCompositeOperation = 'source-over'; ink.fillStyle = 'rgba(21,10,23,.9)'; ink.fillRect(0, 0, W, H);
     const top = Math.max(0, 1 - p / .45);
     if (top) { const g = ink.createLinearGradient(0, 0, 0, H * .5); g.addColorStop(0, `rgba(21,10,23,${top})`); g.addColorStop(.6, `rgba(21,10,23,${top})`); g.addColorStop(1, 'rgba(21,10,23,0)'); ink.fillStyle = g; ink.fillRect(0, 0, W, H * .5); }
-    ink.globalCompositeOperation = 'destination-out'; ink.fillStyle = '#000'; cut('fillText');
+    ink.globalCompositeOperation = 'destination-out'; ink.fillStyle = '#000'; cut('fill');
     ink.globalCompositeOperation = 'source-over';
-    if (early) { ink.fillStyle = `rgba(255,243,234,${.34 * early})`; cut('fillText'); ink.lineWidth = 1.5 / z; ink.strokeStyle = `rgba(255,243,234,${early})`; cut('strokeText'); }
+    if (early) { ink.fillStyle = `rgba(255,243,234,${.34 * early})`; cut('fill'); ink.lineWidth = 1.5 / z; ink.strokeStyle = `rgba(255,243,234,${early})`; cut('stroke'); }
     hero.style.setProperty('--early', early);
     // Start on the bright tent, then settle on Palak as the video opens
     loop.style.transform = `translateY(${.26 * H * (1 - Math.min(1, p / .7)) ** 1.5}px)`;

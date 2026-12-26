@@ -224,3 +224,12 @@ dialog .close{background:none;border:1px solid var(--mist);border-radius:99px;pa
 .film .veil{z-index:1}
 .film::before{content:"";position:absolute;inset:0 0 auto;height:120px;background:linear-gradient(#150a17c0,#150a1700);z-index:2}
 .card video::-webkit-media-controls-start-playback-button{display:none!important;-webkit-appearance:none}
+
+/* Lettering */
+.name svg{display:inline-block;overflow:visible;vertical-align:top;fill:currentColor}
+.name svg text{font:700 100px Poppins,sans-serif}
+.name h1,.name .ghost{line-height:0;letter-spacing:0}
+.name span+span{margin-top:clamp(14px,2.4vw,38px)}
+.name .ghost{-webkit-text-stroke:0}
+.name .ghost svg{fill:none;stroke:var(--milk);stroke-width:2px}
+.name .ghost svg *{vector-effect:non-scaling-stroke}
